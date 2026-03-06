@@ -1,0 +1,13 @@
+[package]
+name = "attention_lab"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cudarc = { version = "0.12", optional = true, features = ["cuda-version-from-build-system"] }
+
+[features]
+cuda = ["dep:cudarc"]
+
+[build-dependencies]
+cc = "1.0"
