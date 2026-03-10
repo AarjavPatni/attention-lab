@@ -3,6 +3,8 @@
 //   2. softmax kernel (CUDA C, called via cudarc — feature-gated)
 
 mod ring_allreduce;
+#[cfg(feature = "cuda")]
+mod softmax;
 
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -57,5 +59,18 @@ fn main() {
     println!("ring allreduce — {world_size} workers");
     for (rank, data) in &results {
         println!("  worker {rank}: {data:?}");
+    }
+
+    #[cfg(feature = "cuda")]
+    {
+        println!("\nsoftmax kernel — 2 rows × 4 cols");
+        let input = vec![1.0f32, 2.0, 3.0, 4.0, 4.0, 3.0, 2.0, 1.0];
+        match softmax::run_softmax(&input, 2, 4) {
+            Ok(out) => {
+                println!("  row 0: {:?}", &out[0..4]);
+                println!("  row 1: {:?}", &out[4..8]);
+            }
+            Err(e) => eprintln!("  cuda error: {e}"),
+        }
     }
 }
