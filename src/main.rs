@@ -6,7 +6,7 @@ mod ring_allreduce;
 #[cfg(feature = "cuda")]
 mod softmax;
 
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use ring_allreduce::ring_allreduce;

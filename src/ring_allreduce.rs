@@ -57,7 +57,7 @@ pub fn ring_allreduce(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{mpsc, Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
 
     fn run_allreduce(inputs: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
