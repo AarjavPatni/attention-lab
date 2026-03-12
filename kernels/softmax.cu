@@ -73,8 +73,9 @@ __device__ float block_reduce_sum(float val, float *smem) {
   return val;
 }
 
-__global__ void softmax_kernel(const float *__restrict__ input,
-                               float *__restrict__ output, int num_cols) {
+extern "C" __global__ void softmax_kernel(const float *__restrict__ input,
+                                           float *__restrict__ output,
+                                           int num_cols) {
   // Shared memory split: first half for max reduction, second half for sum.
   // Max 32 warps per block (blockDim.x <= 1024).
   __shared__ float smem[64];

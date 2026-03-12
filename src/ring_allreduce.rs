@@ -9,6 +9,8 @@
 //             neighbors' buffers until everyone has all chunks.
 
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 
 pub fn ring_allreduce(
     data: &mut Vec<f32>,
@@ -54,53 +56,50 @@ pub fn ring_allreduce(
     }
 }
 
+pub fn run_ring_allreduce(inputs: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+    let world_size = inputs.len();
+
+    // Build N mpsc channels arranged in a ring.
+    // Channel i: worker i sends on tx[i], right neighbor receives on rx[i].
+    let mut txs = Vec::with_capacity(world_size);
+    let rxs: Arc<Vec<Mutex<Option<mpsc::Receiver<Vec<f32>>>>>> = Arc::new(
+        (0..world_size)
+            .map(|_| {
+                let (tx, rx) = mpsc::channel::<Vec<f32>>();
+                txs.push(tx);
+                Mutex::new(Some(rx))
+            })
+            .collect(),
+    );
+
+    let mut thread_handles = Vec::with_capacity(world_size);
+    for rank in 0..world_size {
+        let mut data = inputs[rank].clone();
+        // Worker i sends on tx[i] (→ right neighbor)
+        let send = txs[rank].clone();
+        // Worker i receives on rx[(i + N - 1) % N] (← left neighbor)
+        let recv_idx = (rank + world_size - 1) % world_size;
+        let rxs = Arc::clone(&rxs);
+
+        let h = thread::spawn(move || {
+            let recv = rxs[recv_idx].lock().unwrap().take().unwrap();
+            ring_allreduce(&mut data, rank, world_size, &send, &recv);
+            data
+        });
+        thread_handles.push(h);
+    }
+
+    drop(txs);
+
+    thread_handles
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex, mpsc};
-    use std::thread;
-
-    fn run_allreduce(inputs: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
-        let world_size = inputs.len();
-
-        // Build N mpsc channels arranged in a ring.
-        // Channel i: worker i sends on tx[i], right neighbor receives on rx[i].
-        let mut txs = Vec::with_capacity(world_size);
-        let rxs: Arc<Vec<Mutex<Option<mpsc::Receiver<Vec<f32>>>>>> = Arc::new(
-            (0..world_size)
-                .map(|_| {
-                    let (tx, rx) = mpsc::channel::<Vec<f32>>();
-                    txs.push(tx);
-                    Mutex::new(Some(rx))
-                })
-                .collect(),
-        );
-
-        let mut thread_handles = Vec::with_capacity(world_size);
-        for rank in 0..world_size {
-            let mut data = inputs[rank].clone();
-            // Worker i sends on tx[i] (→ right neighbor)
-            let send = txs[rank].clone();
-            // Worker i receives on rx[(i + N - 1) % N] (← left neighbor)
-            let recv_idx = (rank + world_size - 1) % world_size;
-            let rxs = Arc::clone(&rxs);
-
-            let h = thread::spawn(move || {
-                let recv = rxs[recv_idx].lock().unwrap().take().unwrap();
-                ring_allreduce(&mut data, rank, world_size, &send, &recv);
-                data
-            });
-            thread_handles.push(h);
-        }
-
-        // Drop sender clones so channels close after threads finish.
-        drop(txs);
-
-        thread_handles
-            .into_iter()
-            .map(|h| h.join().unwrap())
-            .collect()
-    }
 
     #[test]
     fn three_workers_sum_correctly() {
@@ -110,7 +109,7 @@ mod tests {
             vec![1.0, 2.0, 3.0],
             vec![4.0, 5.0, 6.0],
         ];
-        let results = run_allreduce(inputs);
+        let results = run_ring_allreduce(inputs);
         for (rank, result) in results.iter().enumerate() {
             assert_eq!(
                 result,
@@ -129,7 +128,7 @@ mod tests {
             vec![1.0, 2.0, 3.0, 4.0],
             vec![1.0, 2.0, 3.0, 4.0],
         ];
-        let results = run_allreduce(inputs);
+        let results = run_ring_allreduce(inputs);
         for (rank, result) in results.iter().enumerate() {
             assert_eq!(
                 result,
